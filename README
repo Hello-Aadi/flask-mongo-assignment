@@ -1,0 +1,294 @@
+# Flask + MongoDB on Kubernetes (Minikube)
+
+# Project Overview
+This project demonstrates deploying a **Python Flask application** backed by **MongoDB** on a **Kubernetes cluster using Minikube**.  
+The setup follows production-grade Kubernetes best practices, including Dockerization, authentication, persistence, autoscaling, DNS-based communication, and resource management.
+
+
+# Tech Stack
+- Python (Flask)
+- MongoDB
+- Docker
+- Kubernetes (Minikube)
+- Horizontal Pod Autoscaler (HPA)
+
+
+# Repository Structure
+
+.
+├── app.py
+├── requirements.txt
+├── Dockerfile
+├── README.md
+├── k8s/
+│   ├── mongo-secret.yaml
+│   ├── mongo-pv.yaml
+│   ├── mongo-pvc.yaml
+│   ├── mongo-statefulset.yaml
+│   ├── mongo-service.yaml
+│   ├── flask-deployment.yaml
+│   ├── flask-service.yaml
+│   └── flask-hpa.yaml
+
+
+## 1️ Flask Application
+
+### Endpoints
+- **GET /**  
+  Returns:  
+
+
+Welcome to the Flask app! The current time is: <Date and Time>
+
+
+- **/data**
+- `POST` → Inserts data into MongoDB
+- `GET` → Retrieves data from MongoDB
+
+### High Availability
+- Flask is deployed using a Kubernetes **Deployment**
+- Minimum **2 replicas** are always running
+
+
+
+## 2️ Dockerfile (Provided)
+
+```dockerfile
+FROM python:3.10-slim
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY app.py .
+
+EXPOSE 5000
+
+CMD ["python", "app.py"]
+
+## 3️⃣ Build & Push Docker Image
+
+
+docker build -t flask-mongo-app:latest .
+docker tag flask-mongo-app:latest <dockerhub-username>/flask-mongo-app:latest
+docker push <dockerhub-username>/flask-mongo-app:latest
+```
+
+**Why:** Kubernetes pulls container images from a registry, not from local Docker.
+
+---
+
+## 4️ Kubernetes Setup
+
+### Start Minikube
+
+
+minikube start
+
+
+### Enable Metrics Server (Required for HPA)
+
+
+minikube addons enable metrics-server
+
+
+
+
+## 5️ MongoDB Setup (Secure & Persistent)
+
+### Authentication
+
+MongoDB authentication is enabled using Kubernetes **Secrets**:
+
+MONGO_INITDB_ROOT_USERNAME
+MONGO_INITDB_ROOT_PASSWORD
+
+
+### Persistent Storage
+
+* MongoDB uses **PersistentVolume (PV)** and **PersistentVolumeClaim (PVC)**
+* Data persists across pod restarts
+
+### MongoDB StatefulSet
+
+* MongoDB is deployed as a **StatefulSet**
+* Ensures stable identity and persistent storage
+* Correct Kubernetes pattern for databases
+
+### MongoDB Service
+
+* **ClusterIP Service**
+* Accessible only inside the cluster
+* Not exposed externally for security
+
+
+## 6️ Flask Deployment on Kubernetes
+
+### Flask Deployment
+
+* Deployed as a Kubernetes **Deployment**
+* Minimum **2 replicas**
+* Resource requests and limits configured
+* Connects to MongoDB using authenticated connection string
+
+
+mongodb://admin:password@mongodb-service:27017/flask_db?authSource=admin
+
+
+### Flask Service
+
+* **NodePort Service**
+* Exposes Flask application to local machine
+
+
+minikube service flask-service
+
+
+## 7️ DNS Resolution in Kubernetes (Explanation)
+
+Kubernetes provides built-in DNS for inter-pod communication.
+
+### DNS working:
+
+1. MongoDB is exposed using a Service named `mongodb-service`
+2. Kubernetes DNS automatically creates a DNS entry for this Service
+3. Flask connects using the service name:
+
+
+   mongodb-service:27017
+   
+4. DNS resolves the service name to the MongoDB pod IP
+
+# Benefits:
+
+* No hardcoded IP addresses
+* Communication works even if pods restart
+* Enables scalable and resilient architecture
+
+
+
+# 8️ Resource Requests & Limits (Explanation)
+
+Configured for **both Flask and MongoDB**:
+
+
+requests:
+  cpu: "0.2"
+  memory: "250Mi"
+limits:
+  cpu: "0.5"
+  memory: "500Mi"
+
+
+# Purpose:
+
+* Requests ensure guaranteed minimum resources
+* Limits prevent excessive resource usage
+* Required for proper autoscaling
+* Improves cluster stability
+
+
+
+# 9️ Autoscaling (Horizontal Pod Autoscaler)
+
+# HPA Configuration
+
+* Metric: CPU Utilization
+* Threshold: 70%
+* Minimum Replicas: 2
+* Maximum Replicas: 5
+
+
+kubectl apply -f k8s/flask-hpa.yaml
+
+
+# Cookie Point — Testing Scenarios
+
+# Database Interaction Test
+
+**POST**
+
+
+Invoke-RestMethod -Uri http://127.0.0.1:<port>/data -Method POST -Body '{"from":"kubernetes"}'
+
+
+**GET**
+
+
+Invoke-RestMethod -Uri http://127.0.0.1:<port>/data -Method GET
+
+
+ Confirms Flask ↔ MongoDB communication inside Kubernetes
+
+
+
+# Autoscaling Test (High Traffic Simulation)
+
+# Step 1: Generate Load
+
+
+kubectl run load-test --image=busybox -- sh -c "while true; do wget -q -O- http://flask-service:5000; done"
+
+# Step 2: Observe Scaling
+
+
+kubectl get hpa
+kubectl get pods
+
+
+ Flask pods automatically scale from **2 → 5**
+
+# Step 3: Cleanup
+
+
+kubectl delete pod load-test
+
+
+ Pods scale down automatically after load stops
+
+📸 Screenshots included:
+
+* HPA status
+* Pod scaling output
+* Application running in browser
+
+
+## 10️ Design Choices & Alternatives
+
+### Why MongoDB StatefulSet?
+
+* Databases require persistent storage and stable identity
+* Deployments risk data loss during restarts
+
+### Why ClusterIP for MongoDB?
+
+* Prevents external access
+* Improves security
+
+### Why NodePort for Flask?
+
+* Simple access from local machine
+* Avoids unnecessary complexity of Ingress for Minikube
+
+### Alternatives Considered
+
+* Ingress Controller → Not used (overkill for local setup)
+* External MongoDB → Not used (assignment requires Kubernetes DB)
+
+---
+
+## ✅ Final Checklist
+
+* ✔ Dockerfile provided
+* ✔ Docker build & push instructions included
+* ✔ All Kubernetes YAML files included
+* ✔ MongoDB authentication enabled
+* ✔ Persistent storage configured
+* ✔ Flask deployed with ≥ 2 replicas
+* ✔ Autoscaling configured and tested
+* ✔ DNS and resource management explained
+* ✔ Screenshots included
+
+
+
